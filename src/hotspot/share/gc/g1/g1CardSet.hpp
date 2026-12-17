@@ -365,6 +365,8 @@ public:
 
   size_t num_containers();
 
+  void calc_array_occupancy(size_t* array_occupancy, size_t* howl_array_occupancy);
+
   static void print_coarsen_stats(outputStream* out);
 
   // Returns size of the actual remembered set containers in bytes.

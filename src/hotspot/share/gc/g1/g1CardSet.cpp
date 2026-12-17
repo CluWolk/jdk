@@ -1038,6 +1038,53 @@ void G1CardSet::print_coarsen_stats(outputStream* out) {
   _last_coarsen_stats.set(_coarsen_stats);
 }
 
+//prototype
+void G1CardSet::calc_array_occupancy(size_t* array_occupancy, size_t* howl_array_occupancy) {
+
+  class GetNumberOfArray : public ContainerPtrClosure {
+    size_t* _array_occupancy;
+    size_t* _howl_array_occupancy;
+    const size_t _max_cards_in_array;
+    const uint _num_buckets_in_howl;
+
+  public:
+    GetNumberOfArray(size_t* array_occupancy, size_t* howl_array_occupancy, size_t max_cards_in_array, uint num_buckets_in_howl) :
+    ContainerPtrClosure(), _array_occupancy(array_occupancy),
+    _howl_array_occupancy(howl_array_occupancy),
+    _max_cards_in_array(max_cards_in_array), _num_buckets_in_howl(num_buckets_in_howl) { }
+
+    void do_containerptr(uint region_idx, const size_t num_occupied, ContainerPtr container) override {
+      if (container_type(container) == ContainerArrayOfCards) {
+        G1CardSetArray* array = container_ptr<G1CardSetArray>(container);
+        size_t entries = array->num_entries();
+        const size_t quarter = _max_cards_in_array / 4;
+        if (entries <= quarter) _array_occupancy[0] += 1;
+        else if (entries <= quarter * 2) _array_occupancy[1] += 1;
+        else if (entries <= quarter * 3) _array_occupancy[2] += 1;
+        else _array_occupancy[3] += 1;
+      }
+      if (container_type(container) == ContainerHowl) {
+        auto visitor = [&](Atomic<ContainerPtr>* container_addr) {
+          ContainerPtr inner_container = container_addr->load_relaxed();
+          if (container_type(inner_container) == ContainerArrayOfCards) {
+            G1CardSetArray* array = container_ptr<G1CardSetArray>(inner_container);
+            size_t entries = array->num_entries();
+            const size_t quarter = _max_cards_in_array / 4;
+            if (entries <= quarter) _howl_array_occupancy[0] += 1;
+            else if (entries <= quarter * 2) _howl_array_occupancy[1] += 1;
+            else if (entries <= quarter * 3) _howl_array_occupancy[2] += 1;
+            else _howl_array_occupancy[3] += 1;
+          }
+        };
+        G1CardSetHowl* howl = container_ptr<G1CardSetHowl>(container);
+        howl->iterate(visitor, _num_buckets_in_howl);
+      }
+    }
+  } cl(array_occupancy, howl_array_occupancy, config()->max_cards_in_array(), checked_cast<uint>( config()->num_buckets_in_howl()));
+
+  iterate_containers(&cl, SafepointSynchronize::is_at_safepoint());
+}
+
 size_t G1CardSet::mem_size() const {
   return sizeof(*this) +
          _table->mem_size() +
@@ -1065,3 +1112,5 @@ void G1CardSet::reset_table_scanner() {
 void G1CardSet::reset_table_scanner_for_groups() {
   _table->reset_table_scanner_for_groups();
 }
+
+

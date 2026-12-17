@@ -317,6 +317,48 @@ public:
                                               });
   }
 
+  void calc_and_print_array_occupancy(outputStream* out) {
+    G1CollectedHeap* g1h = G1CollectedHeap::heap();
+    size_t array_occupancy[4] = {};
+    size_t howl_array_occupancy[4] = {};
+
+    g1h->collection_set()->young_regions_card_set_group()->card_set()->calc_array_occupancy(array_occupancy, howl_array_occupancy);
+    print_array_occupancy(out, array_occupancy, howl_array_occupancy, "Young");
+
+    memset(array_occupancy, 0, sizeof(array_occupancy));
+    memset(howl_array_occupancy, 0, sizeof(howl_array_occupancy));
+    G1CollectionSetCandidates* candidates = g1h->collection_set_candidates();
+    for (G1CardSetGroup* group : candidates->from_marking_groups()) {
+      group->card_set()->calc_array_occupancy(array_occupancy, howl_array_occupancy);
+    }
+    print_array_occupancy(out, array_occupancy, howl_array_occupancy, "Old Candidates");
+
+    memset(array_occupancy, 0, sizeof(array_occupancy));
+    memset(howl_array_occupancy, 0, sizeof(howl_array_occupancy));
+    for (G1CardSetGroup* group : candidates->retained_groups()) {
+      group->card_set()->calc_array_occupancy(array_occupancy, howl_array_occupancy);
+    }
+    print_array_occupancy(out, array_occupancy, howl_array_occupancy, "Old Retained Candidates");
+
+    memset(array_occupancy, 0, sizeof(array_occupancy));
+    memset(howl_array_occupancy, 0, sizeof(howl_array_occupancy));
+    g1h->humongous_card_set_groups()->iterate([&] (G1CardSetGroup* group) {
+                                                group->card_set()->calc_array_occupancy(array_occupancy, howl_array_occupancy);
+                                              });
+    print_array_occupancy(out, array_occupancy, howl_array_occupancy, "Humongous");
+
+  }
+
+  void print_array_occupancy(outputStream* out, const size_t* array_occupancy, const size_t* howl_array_occupancy, const char* label) {
+    size_t total_occupancy = array_occupancy[0] + array_occupancy[1] + array_occupancy[2] + array_occupancy[3];
+    size_t total_howl_occupancy = howl_array_occupancy[0] + howl_array_occupancy[1] + howl_array_occupancy[2] + howl_array_occupancy[3];
+    out->print_cr("  %-9s arrays occupancy: direct=%zu (<=25%%:%zu, <=50%%:%zu, <=75%%:%zu, <=100%%:%zu) |"
+                  " howl=%zu (<=25%%:%zu, <=50%%:%zu, <=75%%:%zu, <=100%%:%zu)",
+      label, total_occupancy, array_occupancy[0], array_occupancy[1], array_occupancy[2], array_occupancy[3],
+      total_howl_occupancy, howl_array_occupancy[0], howl_array_occupancy[1], howl_array_occupancy[2], howl_array_occupancy[3]);
+
+  }
+
   void print_summary_on(outputStream* out) {
     G1PerRegionTypeRemSetCounters* counters[] = { &_young, &_humongous, &_free, &_old, nullptr };
 
@@ -400,5 +442,6 @@ void G1RemSetSummary::print_on(outputStream* out, bool show_thread_times) {
   G1HeapRegionStatsClosure blk;
   G1CollectedHeap::heap()->heap_region_iterate(&blk);
   blk.do_card_set_groups();
+  blk.calc_and_print_array_occupancy(out);
   blk.print_summary_on(out);
 }
